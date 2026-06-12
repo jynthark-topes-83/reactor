@@ -1,0 +1,20 @@
+{
+  "name": "Reactor — Screen Time",
+  "short_name": "Reactor",
+  "description": "A local-first screen time tracker. Set a daily limit, watch the reactor core, and keep your usage in check.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#05070f",
+  "theme_color": "#05070f",
+  "categories": ["productivity", "utilities", "lifestyle"],
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

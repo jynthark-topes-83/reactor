@@ -5,16 +5,30 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="A local-first screen time budget tracker with daily limits, reminders, and history."
+      content="Reactor — a local-first screen time tracker with daily limits, reminders, and history."
     />
-    <title>Screen Budget</title>
+    <title>Reactor</title>
+    <meta name="theme-color" content="#05070f" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Reactor" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Share+Tech+Mono&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="./src/styles.css" />
   </head>
   <body>
     <div id="app">
       <main class="boot-shell" aria-live="polite">
         <section class="boot-card">
-          <p class="boot-label">Screen Budget</p>
+          <p class="boot-label">Reactor</p>
           <h1 class="boot-title">Loading your dashboard...</h1>
           <p class="boot-copy">If Safari stumbles during refresh, this screen stays visible until the app is ready.</p>
         </section>
@@ -22,4 +36,4 @@
     </div>
     <script src="./app.js"></script>
   </body>
-  </html>
+</html>

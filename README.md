@@ -1,19 +1,32 @@
-# Screen Budget
+# Reactor
 
-[![Open Screen Budget app](https://img.shields.io/badge/Open%20App-Screen%20Budget-brightgreen?style=for-the-badge)](https://jynthark-topes-83.github.io/screen-budget)
+[![Open Reactor app](https://img.shields.io/badge/Open%20App-Reactor-00f0ff?style=for-the-badge)](https://jynthark-topes-83.github.io/reactor)
 
-Screen Budget is a local-first screen time tracker built with plain HTML, CSS, and JavaScript.
+Reactor is a local-first screen time tracker built with plain HTML, CSS, and JavaScript — no framework, no backend, no dependencies.
 
-It helps you track daily usage, set a screen-time limit, and review your time budget directly in the browser.
+Set a daily limit, watch the reactor core climb as you spend time on screen, and keep your usage in check. It installs as a Progressive Web App and works offline.
 
 ## Features
 
-- Track daily screen time in a local-first browser dashboard
-- Set a daily limit and monitor remaining budget at a glance
-- Review reminders and history for recent usage
-- Calculate a daily point score against your time target
-- Visual reactor states with warning, overload, and hidden overdrive feedback
-- Save data locally in the browser with no backend or dependencies
+- Radial reactor-core gauge showing today's usage against your limit
+- Daily limit with sound and/or browser-notification alerts
+- Live session timer, 7-day average, and an optional Points Velocity score
+- Run history with neon bar-rows
+- Installable PWA with offline support (service worker + manifest)
+- Hidden overdrive easter egg
+- All data stored locally in the browser — nothing leaves your device
+
+## Install
+
+Open the app in a browser and choose **Install** (desktop Chrome/Edge) or **Add to Home Screen** (mobile). It then runs in its own window and works offline.
+
+## Run locally
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open `http://localhost:8000`. A local server (or HTTPS host) is required for the service worker — opening `index.html` directly via `file://` disables PWA features.
 
 ## License
 

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Reactor">
+  <defs>
+    <radialGradient id="core" cx="50%" cy="38%" r="65%">
+      <stop offset="0%" stop-color="#bafcff"/>
+      <stop offset="32%" stop-color="#00f0ff"/>
+      <stop offset="70%" stop-color="#123a5a"/>
+      <stop offset="100%" stop-color="#050810"/>
+    </radialGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" rx="96" fill="#05070f"/>
+  <rect width="512" height="512" rx="96" fill="none" stroke="#0a1830" stroke-width="2"/>
+
+  <!-- track ring -->
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#0e2a3a" stroke-width="20"/>
+
+  <!-- progress arc (~72%) -->
+  <g filter="url(#glow)">
+    <circle cx="256" cy="256" r="150" fill="none" stroke="#00f0ff" stroke-width="20"
+            stroke-linecap="butt" stroke-dasharray="678 942" transform="rotate(-90 256 256)"/>
+  </g>
+
+  <!-- segment ticks -->
+  <g stroke="#05070f" stroke-width="6">
+    <line x1="256" y1="96" x2="256" y2="126"/>
+    <line x1="256" y1="386" x2="256" y2="416"/>
+    <line x1="96" y1="256" x2="126" y2="256"/>
+    <line x1="386" y1="256" x2="416" y2="256"/>
+  </g>
+
+  <!-- core -->
+  <circle cx="256" cy="256" r="96" fill="url(#core)" stroke="#00f0ff" stroke-width="4"/>
+  <circle cx="256" cy="256" r="70" fill="none" stroke="#bafcff" stroke-width="3" opacity="0.5"/>
+</svg>

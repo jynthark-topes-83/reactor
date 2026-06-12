@@ -1,9 +1,6 @@
 const STORAGE_KEY = 'screen-budget-state'
 const RELOAD_RESUME_KEY = 'screen-budget-reload-resume'
-const DEFAULT_LIMIT_MINUTES = 180
 const HOUR_IN_MS = 60 * 60 * 1000
-const WORKDAY_HOURS = 8
-const WORKDAY_MS = WORKDAY_HOURS * HOUR_IN_MS
 const DAY_IN_MS = 24 * 60 * 60 * 1000
 const DEFAULT_STATUS_MESSAGE = 'Tracking your daily time budget locally in this browser.'
 const EASTER_EGG_STATUS_MESSAGE = 'Overdrive unlocked. The hidden reactor state will stay live for 12 seconds.'
@@ -46,6 +43,20 @@ const formatClockTime = (time) => {
   }).format(time)
 }
 
+const formatHistoryDate = (isoDate) => {
+  const [year, month, day] = String(isoDate).split('-').map(Number)
+
+  if (!year || !month || !day) {
+    return isoDate
+  }
+
+  return new Intl.DateTimeFormat([], {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(year, month - 1, day))
+}
+
 const formatAmount = (value) => {
   const safeValue = Number.isFinite(value) ? value : 0
 
@@ -72,6 +83,43 @@ const calculateDailyPointScore = (durationMs, pointTarget) => {
   }
 
   return normalizePointValue(safePointTarget / (safeDurationMs / HOUR_IN_MS))
+}
+
+const getRecentAverageMs = (records, days) => {
+  if (!records.length) {
+    return { averageMs: 0, days: 0 }
+  }
+
+  const recent = [...records]
+    .sort((left, right) => right.date.localeCompare(left.date))
+    .slice(0, days)
+  const total = recent.reduce((sum, record) => sum + Math.max(0, record.totalMs), 0)
+
+  return { averageMs: total / recent.length, days: recent.length }
+}
+
+const getBudgetMeta = ({ dailyLimitMs, todayTotalMs, remainingMs, progressRatio, isOverLimit, trackRatio }) => {
+  if (dailyLimitMs === null) {
+    return {
+      tone: 'is-free',
+      fillPct: trackRatio * 100,
+      label: 'Free play — no cap set',
+    }
+  }
+
+  if (isOverLimit) {
+    return {
+      tone: 'is-over',
+      fillPct: 100,
+      label: `${formatDuration(todayTotalMs - dailyLimitMs)} over your ${formatDuration(dailyLimitMs)} limit`,
+    }
+  }
+
+  return {
+    tone: progressRatio >= 0.85 ? 'is-close' : 'is-clean',
+    fillPct: progressRatio * 100,
+    label: `${formatDuration(remainingMs)} left of ${formatDuration(dailyLimitMs)}`,
+  }
 }
 
 const formatLimitInputValue = (limitSeconds) => {
@@ -140,47 +188,10 @@ const parseLimitInputValue = (rawValue) => {
   return Math.round(parsedValue * 60)
 }
 
-const REACTOR_CELL_COUNT = 18
-const REACTOR_CELL_WIDTH = 12
-const REACTOR_CELLS_LEFT_OFFSET = 22
-const REACTOR_CORE_SIZE = 46
-const REACTOR_CORE_RIGHT_OFFSET = 22
-const REACTOR_PULSE_SIZE = 24
-
-const getReactorPulseLeft = (trackRatio) => {
-  const clampedRatio = Math.max(0, Math.min(trackRatio, 1))
-  const pulseStart = REACTOR_CELLS_LEFT_OFFSET + (REACTOR_CELL_WIDTH / 2) - (REACTOR_PULSE_SIZE / 2)
-  const pulseEndOffset = REACTOR_CORE_RIGHT_OFFSET + (REACTOR_CORE_SIZE / 2) + (REACTOR_PULSE_SIZE / 2)
-  const travelOffset = pulseStart + pulseEndOffset
-
-  return `calc(${pulseStart}px + ${clampedRatio * 100}% - ${clampedRatio * travelOffset}px)`
-}
-
-const renderReactorCells = (trackRatio) => {
-  const chargedCells = Math.max(0, Math.min(REACTOR_CELL_COUNT, Math.round(trackRatio * REACTOR_CELL_COUNT)))
-
-  return Array.from({ length: REACTOR_CELL_COUNT }, (_, index) => {
-    const classes = ['reactor-cell']
-
-    if (index < chargedCells) {
-      classes.push('is-charged')
-    }
-
-    if (index === chargedCells && chargedCells < REACTOR_CELL_COUNT) {
-      classes.push('is-live')
-    }
-
-    if (index >= REACTOR_CELL_COUNT - 3) {
-      classes.push('is-core-band')
-    }
-
-    return `<span class="${classes.join(' ')}"></span>`
-  }).join('')
-}
-
 const getReactorStateMeta = (dailyLimitMs, todayTotalMs, isOverdrive = false) => {
   if (isOverdrive) {
     return {
+      tone: 'overdrive',
       sceneClass: 'reactor-state--overload reactor-state--overdrive',
       modeLabel: 'Overdrive',
       statusLine: 'Reactor status: overdrive',
@@ -190,6 +201,7 @@ const getReactorStateMeta = (dailyLimitMs, todayTotalMs, isOverdrive = false) =>
 
   if (dailyLimitMs === null) {
     return {
+      tone: 'idle',
       sceneClass: 'reactor-state--idle',
       modeLabel: 'Idle Core',
       statusLine: 'Reactor status: idle',
@@ -201,6 +213,7 @@ const getReactorStateMeta = (dailyLimitMs, todayTotalMs, isOverdrive = false) =>
 
   if (loadRatio >= 1) {
     return {
+      tone: 'overload',
       sceneClass: 'reactor-state--overload',
       modeLabel: 'Core Trip',
       statusLine: 'Reactor status: overload',
@@ -210,6 +223,7 @@ const getReactorStateMeta = (dailyLimitMs, todayTotalMs, isOverdrive = false) =>
 
   if (loadRatio >= 0.85) {
     return {
+      tone: 'warning',
       sceneClass: 'reactor-state--warning',
       modeLabel: 'High Load',
       statusLine: 'Reactor status: warning',
@@ -218,6 +232,7 @@ const getReactorStateMeta = (dailyLimitMs, todayTotalMs, isOverdrive = false) =>
   }
 
   return {
+    tone: 'stable',
     sceneClass: 'reactor-state--stable',
     modeLabel: 'Load Watch',
     statusLine: 'Reactor status: stable',
@@ -332,7 +347,7 @@ const sendNotificationPreview = () => {
   }
 
   try {
-    const notification = new Notification('Screen Budget test', {
+    const notification = new Notification('Reactor test', {
       body: 'If you saw or heard this, alerts are working.',
       tag: 'screen-budget-preview',
     })
@@ -384,7 +399,8 @@ const readStoredState = () => {
       reminderMode:
         parsed.reminderMode === 'sound' ||
         parsed.reminderMode === 'notification' ||
-        parsed.reminderMode === 'both'
+        parsed.reminderMode === 'both' ||
+        parsed.reminderMode === 'silent'
           ? parsed.reminderMode
           : fallback.reminderMode,
       autoStart: Boolean(parsed.autoStart),
@@ -547,7 +563,7 @@ const setTitleAlarmActive = (isActive) => {
   let showAlertTitle = false
   titleAlarmTimer = window.setInterval(() => {
     showAlertTitle = !showAlertTitle
-    document.title = showAlertTitle ? 'TIME TO STOP - Screen Budget' : baseDocumentTitle
+    document.title = showAlertTitle ? 'TIME TO STOP - Reactor' : baseDocumentTitle
   }, 900)
 }
 
@@ -561,6 +577,7 @@ const state = {
   easterEggUntil: null,
   secretTapCount: 0,
   secretTapDeadline: 0,
+  settingsOpen: false,
 }
 
 if (reloadResume) {
@@ -611,7 +628,7 @@ const renderBootMessage = (title, message) => {
   app.innerHTML = `
     <main class="boot-shell" aria-live="assertive">
       <section class="boot-card">
-        <p class="boot-label">Screen Budget</p>
+        <p class="boot-label">Reactor</p>
         <h1 class="boot-title">${title}</h1>
         <p class="boot-copy">${message}</p>
       </section>
@@ -623,7 +640,7 @@ const safeRender = () => {
   try {
     render()
   } catch (error) {
-    console.error('Screen Budget render failed.', error)
+    console.error('Reactor render failed.', error)
     renderBootMessage('Reload needed', 'The app did not finish rendering after refresh. Reload once more to recover.')
   }
 }
@@ -657,7 +674,8 @@ const getSettingsDraft = () => {
     return {
       limitValue: formatLimitInputValue(state.dailyLimitSeconds),
       pointBudgetValue: String(state.hourlyPointTarget),
-      reminderMode: state.reminderMode,
+      soundOn: state.reminderMode === 'sound' || state.reminderMode === 'both',
+      notifyOn: state.reminderMode === 'notification' || state.reminderMode === 'both',
       autoStart: state.autoStart,
     }
   }
@@ -665,7 +683,8 @@ const getSettingsDraft = () => {
   return {
     limitValue: settingsForm.querySelector('#limit-input').value,
     pointBudgetValue: settingsForm.querySelector('#point-budget-input').value,
-    reminderMode: settingsForm.querySelector('#reminder-mode').value,
+    soundOn: settingsForm.querySelector('#alert-sound').checked,
+    notifyOn: settingsForm.querySelector('#alert-notify').checked,
     autoStart: settingsForm.querySelector('#auto-start').checked,
   }
 }
@@ -784,7 +803,7 @@ const buildShareSummary = () => {
   const shareMessage = `${shareLead}${limitText}${pointsText}`
 
   return {
-    title: 'My Screen Budget',
+    title: 'Reactor',
     text: shareUrl ? `${shareMessage}\n${shareUrl}` : shareMessage,
   }
 }
@@ -809,9 +828,7 @@ const handleShareSummary = async () => {
 
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
-      await navigator.clipboard.writeText(
-        `${shareSummary.title}\n${shareSummary.text}${shareSummary.url ? `\n${shareSummary.url}` : ''}`,
-      )
+      await navigator.clipboard.writeText(`${shareSummary.title}\n${shareSummary.text}`)
       state.statusMessage = 'Share summary copied to the clipboard.'
       render()
       return
@@ -917,6 +934,20 @@ const handleDismissAlarm = () => {
   render()
 }
 
+const handleToggleSettings = () => {
+  state.settingsOpen = !state.settingsOpen
+  render()
+}
+
+const handleCloseSettings = () => {
+  if (!state.settingsOpen) {
+    return
+  }
+
+  state.settingsOpen = false
+  render()
+}
+
 const handleTitleSecret = () => {
   const now = Date.now()
 
@@ -939,18 +970,6 @@ const handleTitleSecret = () => {
   render()
 }
 
-const handleClearSettings = () => {
-  state.dailyLimitSeconds = null
-  state.hourlyPointTarget = 0
-  state.reminderMode = 'both'
-  state.autoStart = false
-  state.alertedForDate = null
-  clearAlarm()
-  state.statusMessage = 'Settings cleared. History stayed intact.'
-  persist()
-  render({ preserveDraft: false })
-}
-
 const handleResetAllData = () => {
   state.dailyLimitSeconds = null
   state.hourlyPointTarget = 0
@@ -969,11 +988,13 @@ const applySettingsFromForm = async (todayTotalMs) => {
   const rawLimitValue = app.querySelector('#limit-input').value.trim()
   const parsedPointBudget = Number(app.querySelector('#point-budget-input').value)
   const previousReminderMode = state.reminderMode
+  const soundOn = app.querySelector('#alert-sound').checked
+  const notifyOn = app.querySelector('#alert-notify').checked
 
   state.dailyLimitSeconds = parseLimitInputValue(rawLimitValue)
 
   state.hourlyPointTarget = normalizePointValue(parsedPointBudget)
-  state.reminderMode = app.querySelector('#reminder-mode').value
+  state.reminderMode = soundOn && notifyOn ? 'both' : soundOn ? 'sound' : notifyOn ? 'notification' : 'silent'
   state.autoStart = app.querySelector('#auto-start').checked
 
   if (state.dailyLimitSeconds === null || todayTotalMs < state.dailyLimitSeconds * 1000) {
@@ -986,62 +1007,8 @@ const applySettingsFromForm = async (todayTotalMs) => {
   await requestNotificationPermissionIfNeeded(previousReminderMode)
 }
 
-const getStatusMeta = () => {
-  const message = state.statusMessage.toLowerCase()
-
-  if (isEasterEggActive(state.now)) {
-    return {
-      label: 'Core breach',
-      tone: 'overdrive',
-    }
-  }
-
-  if (state.alarmVisible || message.includes('reached') || message.includes('warning')) {
-    return {
-      label: 'Boss warning',
-      tone: 'warning',
-    }
-  }
-
-  if (message.includes('did not') || message.includes('not enabled') || message.includes('could not')) {
-    return {
-      label: 'Needs attention',
-      tone: 'warning',
-    }
-  }
-
-  if (state.activeSessionStart) {
-    return {
-      label: 'Live tracking',
-      tone: 'live',
-    }
-  }
-
-  if (
-    message.includes('saved') ||
-    message.includes('enabled') ||
-    message.includes('sent') ||
-    message.includes('played') ||
-    message.includes('share sheet') ||
-    message.includes('copied') ||
-    message.includes('cleared') ||
-    message.includes('stopped') ||
-    message.includes('dismissed')
-  ) {
-    return {
-      label: 'Checkpoint saved',
-      tone: 'success',
-    }
-  }
-
-  return {
-    label: 'Control room',
-    tone: 'info',
-  }
-}
-
 const updateLiveUi = () => {
-  const root = app.querySelector('[data-ui="current-run-value"]')
+  const root = app.querySelector('[data-ui="gauge-total"]')
 
   if (!root) {
     safeRender()
@@ -1062,44 +1029,35 @@ const updateLiveUi = () => {
   const progressRatio = dailyLimitMs === null ? 0 : Math.min(todayTotalMs / dailyLimitMs, 1)
   const isOverLimit = dailyLimitMs === null ? false : todayTotalMs >= dailyLimitMs
   const trackRatio = dailyLimitMs === null ? Math.min(todayTotalMs / (4 * 60 * 60 * 1000), 1) : progressRatio
-  const reactorCells = renderReactorCells(trackRatio)
   const reactorState = getReactorStateMeta(dailyLimitMs, todayTotalMs, overdriveActive)
-  const statusMeta = getStatusMeta()
-  const currentRunDetail = dailyLimitMs === null
-    ? 'Free mode active. No stop threshold.'
-    : isOverLimit
-      ? `${formatDuration(todayTotalMs - dailyLimitMs)} over limit`
-      : `${formatDuration(remainingMs)} left today`
-  const heroPointRateValue = dailyPointScore === null ? '--' : formatAmount(dailyPointScore)
-  const pointSummaryValue = dailyPointScore === null ? '--' : formatAmount(dailyPointScore)
-  const pointSummaryDetail = todayPointTarget > 0
-    ? `${formatAmount(todayPointTarget)} daily points divided by ${formatDuration(todayTotalMs)} tracked time.`
-    : 'Set your daily points budget to start scoring.'
+  const budgetMeta = getBudgetMeta({ dailyLimitMs, todayTotalMs, remainingMs, progressRatio, isOverLimit, trackRatio })
+  const weeklyAverage = getRecentAverageMs(resolvedRecords, 7)
+  const velocityValue = dailyPointScore === null ? '--' : formatAmount(dailyPointScore)
+  const velocityDetail = todayPointTarget > 0 ? `Target ${formatAmount(todayPointTarget)} pts` : 'Set a points budget'
 
-  app.querySelector('[data-ui="hero-run-time"]').textContent = formatDuration(todayTotalMs)
-  app.querySelector('[data-ui="hero-point-rate"]').textContent = heroPointRateValue
+  const coreGauge = app.querySelector('[data-ui="core-gauge"]')
+  coreGauge.className = `core-gauge core-gauge--${reactorState.tone}`
+  coreGauge.style.setProperty('--gauge-progress', String(budgetMeta.fillPct))
+  app.querySelector('[data-ui="gauge-total"]').textContent = formatDuration(todayTotalMs)
+  app.querySelector('[data-ui="gauge-subline"]').textContent = budgetMeta.label
+  app.querySelector('[data-ui="gauge-mode"]').textContent = reactorState.modeLabel
+  app.querySelector('[data-ui="gauge-status"]').textContent = reactorState.caption
   app.querySelector('[data-ui="hero-card"]').className = `hero-card${overdriveActive ? ' hero-card--overdrive' : ''}`
-  app.querySelector('[data-ui="reactor-cells"]').innerHTML = reactorCells
-  app.querySelector('[data-ui="reactor-pulse"]').style.left = getReactorPulseLeft(trackRatio)
-  app.querySelector('[data-ui="scene-track"]').className = `scene-track ${reactorState.sceneClass}`
-  app.querySelector('[data-ui="reactor-mode-label"]').textContent = reactorState.modeLabel
-  app.querySelector('[data-ui="scene-caption"]').textContent = reactorState.caption
-  app.querySelector('[data-ui="reactor-status-line"]').textContent = reactorState.statusLine
-  app.querySelector('[data-ui="scene-overdrive-banner"]').className = `scene-overdrive-banner${overdriveActive ? ' is-live' : ''}`
-  app.querySelector('[data-ui="scene-overdrive-banner"]').textContent = overdriveActive ? `${OVERDRIVE_BANNER_PREFIX} // ${overdriveSecondsLeft}s` : ''
+
+  const overdriveBanner = app.querySelector('[data-ui="scene-overdrive-banner"]')
+  overdriveBanner.className = `scene-overdrive-banner${overdriveActive ? ' is-live' : ''}`
+  overdriveBanner.textContent = overdriveActive ? `${OVERDRIVE_BANNER_PREFIX} // ${overdriveSecondsLeft}s` : ''
   app.querySelector('[data-ui="scene-overdrive-sparks"]').className = `scene-overdrive-sparks${overdriveActive ? ' is-live' : ''}`
-  app.querySelector('[data-ui="current-run-value"]').textContent = formatDuration(todayTotalMs)
-  app.querySelector('[data-ui="current-run-detail"]').textContent = currentRunDetail
-  app.querySelector('[data-ui="live-mission-value"]').textContent = formatDuration(currentSessionMs)
-  app.querySelector('[data-ui="point-total-value"]').textContent = pointSummaryValue
-  app.querySelector('[data-ui="point-total-detail"]').textContent = pointSummaryDetail
-  app.querySelector('[data-ui="status-panel"]').className = `status-panel is-${statusMeta.tone}`
-  app.querySelector('[data-ui="status-label"]').textContent = statusMeta.label
-  app.querySelector('[data-ui="status-copy"]').textContent = state.statusMessage
-  app.querySelector('[data-ui="history-list"]').innerHTML = renderHistory(
-    [...resolvedRecords].sort((left, right) => right.date.localeCompare(left.date)).slice(0, 7),
-    dailyLimitMs,
-  )
+
+  app.querySelector('[data-ui="stat-session"]').textContent = formatDuration(currentSessionMs)
+  app.querySelector('[data-ui="stat-velocity"]').textContent = velocityValue
+  app.querySelector('[data-ui="stat-velocity-detail"]').textContent = velocityDetail
+  app.querySelector('[data-ui="stat-average"]').textContent = formatDuration(weeklyAverage.averageMs)
+
+  const orderedSummaries = [...resolvedRecords]
+    .sort((left, right) => right.date.localeCompare(left.date))
+    .slice(0, 7)
+  app.querySelector('[data-ui="history-list"]').innerHTML = renderHistory(orderedSummaries, dailyLimitMs)
 }
 
 const renderHistory = (summaries, dailyLimitMs) => {
@@ -1108,43 +1066,41 @@ const renderHistory = (summaries, dailyLimitMs) => {
   }
 
   const hasLimit = Number.isFinite(dailyLimitMs)
-  const maxTotalMs = Math.max(...summaries.map((summary) => summary.totalMs), 1)
-  const scaleMax = hasLimit ? dailyLimitMs : maxTotalMs
+  const maxTotalMs = Math.max(...summaries.map((s) => s.totalMs), hasLimit ? dailyLimitMs : 0, 1)
 
-  return summaries
-    .map((summary) => {
-      const width = Math.min(summary.totalMs / scaleMax, 1)
-      const isOver = hasLimit && summary.totalMs > dailyLimitMs
-      const isClose = hasLimit && !isOver && width >= 0.85
-      const toneClass = hasLimit ? (isOver ? 'is-over' : isClose ? 'is-close' : 'is-clean') : 'is-free'
-      const stateLabel = hasLimit ? (isOver ? 'Over' : isClose ? 'Close' : 'Clean') : 'Free'
-      const detailLabel = hasLimit
-        ? isOver
-          ? `Over by ${formatDuration(summary.totalMs - dailyLimitMs)}`
-          : `${formatDuration(Math.max(0, dailyLimitMs - summary.totalMs))} spare`
-        : 'No cap active'
-      const pointTarget = normalizePointValue(summary.pointTarget)
-      const pointScore = calculateDailyPointScore(summary.totalMs, pointTarget)
-      const pointLabel = pointScore === null ? 'No Points Velocity yet' : `${formatAmount(pointScore)} Points Velocity`
+  return summaries.map((summary) => {
+    const ratio = summary.totalMs / maxTotalMs
+    const limitRatio = hasLimit ? Math.min(summary.totalMs / dailyLimitMs, 1) : 0
+    const isOver = hasLimit && summary.totalMs > dailyLimitMs
+    const isClose = hasLimit && !isOver && limitRatio >= 0.85
+    const tone = !hasLimit ? 'free' : isOver ? 'over' : isClose ? 'close' : 'clean'
 
-      return `
-        <div class="history-row ${toneClass}">
-          <div class="history-summary">
-            <div class="history-date">${summary.date}</div>
-            <div class="history-total time-value">${formatDuration(summary.totalMs)}</div>
-            <div class="history-points">${pointLabel}</div>
-          </div>
-          <div class="history-progress">
-            <div class="history-bar">
-              <div class="history-fill ${toneClass}" style="width: ${width * 100}%"></div>
-            </div>
-            <div class="history-state">${detailLabel}</div>
-          </div>
-          <div class="history-overage">${stateLabel}</div>
+    const stateLabel = { clean: 'Clean', close: 'Close', over: 'Over', free: 'Free' }[tone]
+    const detailLabel = !hasLimit
+      ? 'No cap'
+      : isOver
+        ? `+${formatDuration(summary.totalMs - dailyLimitMs)}`
+        : `${formatDuration(Math.max(0, dailyLimitMs - summary.totalMs))} left`
+
+    const pointTarget = normalizePointValue(summary.pointTarget)
+    const pointScore = calculateDailyPointScore(summary.totalMs, pointTarget)
+    const velocityBadge = pointScore !== null
+      ? `<span class="hrow-velocity">${formatAmount(pointScore)}</span>`
+      : ''
+
+    return `
+      <div class="hrow hrow--${tone}" style="--bar-w: ${ratio * 100}%">
+        <div class="hrow-bar" aria-hidden="true"></div>
+        <div class="hrow-content">
+          <span class="hrow-date">${formatHistoryDate(summary.date)}</span>
+          <span class="hrow-total time-value">${formatDuration(summary.totalMs)}</span>
+          <span class="hrow-detail">${detailLabel}</span>
+          <span class="hrow-state hrow-state--${tone}">${stateLabel}</span>
+          ${velocityBadge}
         </div>
-      `
-    })
-    .join('')
+      </div>
+    `
+  }).join('')
 }
 
 function render(options = {}) {
@@ -1160,7 +1116,8 @@ function render(options = {}) {
     : {
         limitValue: formatLimitInputValue(state.dailyLimitSeconds),
         pointBudgetValue: String(state.hourlyPointTarget),
-        reminderMode: state.reminderMode,
+        soundOn: state.reminderMode === 'sound' || state.reminderMode === 'both',
+        notifyOn: state.reminderMode === 'notification' || state.reminderMode === 'both',
         autoStart: state.autoStart,
       }
   const notificationEnvironment = getNotificationEnvironment()
@@ -1176,218 +1133,163 @@ function render(options = {}) {
   const progressRatio = dailyLimitMs === null ? 0 : Math.min(todayTotalMs / dailyLimitMs, 1)
   const isOverLimit = dailyLimitMs === null ? false : todayTotalMs >= dailyLimitMs
   const trackRatio = dailyLimitMs === null ? Math.min(todayTotalMs / (4 * 60 * 60 * 1000), 1) : progressRatio
-  const reactorCells = renderReactorCells(trackRatio)
   const reactorState = getReactorStateMeta(dailyLimitMs, todayTotalMs, overdriveActive)
   const summaries = [...resolvedRecords]
     .sort((left, right) => right.date.localeCompare(left.date))
     .slice(0, 7)
-  const statusMeta = getStatusMeta()
-  const heroActionNote = state.activeSessionStart
-    ? 'Live run active. The mission card updates every second.'
-    : 'Set a rule below or jump in with free play.'
+  const budgetMeta = getBudgetMeta({ dailyLimitMs, todayTotalMs, remainingMs, progressRatio, isOverLimit, trackRatio })
+  const weeklyAverage = getRecentAverageMs(resolvedRecords, 7)
 
   app.innerHTML = `
     <main class="shell">
+      <header class="topbar">
+        <div class="topbar-brand">
+          <span class="brand-tag">CORE-16</span>
+          <button class="brand-title" type="button" data-action="title-secret">Reactor</button>
+        </div>
+        <div class="topbar-actions">
+          <button class="primary-button toggle-button ${state.activeSessionStart ? 'is-live' : ''}" data-action="toggle-tracking">${state.activeSessionStart ? '\u25A0 Stop' : '\u25B6 Start'}</button>
+          <button class="icon-button" type="button" data-action="toggle-settings" aria-label="Open settings" aria-expanded="${state.settingsOpen ? 'true' : 'false'}">\u2699</button>
+        </div>
+      </header>
+
       <section class="hero-card${overdriveActive ? ' hero-card--overdrive' : ''}" data-ui="hero-card">
         <div class="hero-scanline"></div>
-        <div class="hero-layout">
-          <div class="hero-copyblock stage-panel">
-            <div class="eyebrow">Player One</div>
-            <button class="stage-kicker stage-kicker--secret" type="button" data-action="title-secret">Screen Budget</button>
-            <h1>Keep the core under control.</h1>
-            <p class="hero-copy">
-              Run your screen time like a control room. Set the limit, watch the load, and see what your on-screen hours are really costing you.
-            </p>
-            <div class="hero-chip-row hud-strip">
-              <div class="pixel-chip score-chip">
-                <span class="chip-label">Run Time</span>
-                <strong class="time-value" data-ui="hero-run-time">${formatDuration(todayTotalMs)}</strong>
-              </div>
-              <div class="pixel-chip score-chip">
-                <span class="chip-label">Points Velocity</span>
-                <strong data-ui="hero-point-rate">${dailyPointScore === null ? '--' : formatAmount(dailyPointScore)}</strong>
-              </div>
-              <div class="pixel-chip score-chip">
-                <span class="chip-label">Mode</span>
-                <strong>${state.dailyLimitSeconds === null ? 'Free Play' : 'Core Limit'}</strong>
-              </div>
-            </div>
-            <div class="hero-actions">
-              <button class="primary-button primary-button--hero ${state.activeSessionStart ? 'is-live' : ''}" data-action="toggle-tracking">${state.activeSessionStart ? 'Stop tracking' : 'Start tracking'}</button>
-              <button class="ghost-button" type="button" data-action="share-summary">Share today</button>
-              <button class="ghost-button" data-action="reset-today">Reset today</button>
-            </div>
-            <p class="hero-action-note">${heroActionNote}</p>
+        <div class="reactor-stage">
+          <div class="stage-topline">
+            <span class="reactor-mode" data-ui="gauge-mode">${reactorState.modeLabel}</span>
           </div>
-          <div class="hero-scene arcade-scene" aria-hidden="true">
-            <div class="scene-header">
-              <span class="scene-reactor-label">CORE-16</span>
-              <span class="scene-mode-label" data-ui="reactor-mode-label">${reactorState.modeLabel}</span>
+
+          <div class="core-gauge core-gauge--${reactorState.tone}" data-ui="core-gauge" style="--gauge-progress: ${budgetMeta.fillPct}">
+            <div class="gauge-ring"></div>
+            <div class="gauge-ticks" aria-hidden="true"></div>
+            <div class="scene-overdrive-banner${overdriveActive ? ' is-live' : ''}" data-ui="scene-overdrive-banner">${overdriveActive ? `${OVERDRIVE_BANNER_PREFIX} // ${overdriveSecondsLeft}s` : ''}</div>
+            <div class="scene-overdrive-sparks${overdriveActive ? ' is-live' : ''}" data-ui="scene-overdrive-sparks" aria-hidden="true">
+              <span></span>
+              <span></span>
+              <span></span>
+              <span></span>
             </div>
-            <p class="scene-status-line" data-ui="reactor-status-line">${reactorState.statusLine}</p>
-            <div class="scene-track ${reactorState.sceneClass}" data-ui="scene-track">
-              <div class="scene-overdrive-banner${overdriveActive ? ' is-live' : ''}" data-ui="scene-overdrive-banner">${overdriveActive ? `${OVERDRIVE_BANNER_PREFIX} // ${overdriveSecondsLeft}s` : ''}</div>
-              <div class="scene-overdrive-sparks${overdriveActive ? ' is-live' : ''}" data-ui="scene-overdrive-sparks" aria-hidden="true">
-                <span></span>
-                <span></span>
-                <span></span>
-                <span></span>
-              </div>
-              <div class="reactor-cells" data-ui="reactor-cells">${reactorCells}</div>
-              <div class="reactor-pulse" data-ui="reactor-pulse" style="left: ${getReactorPulseLeft(trackRatio)}"></div>
-              <div class="reactor-core"></div>
-              <div class="reactor-ring reactor-ring--outer"></div>
-              <div class="reactor-ring reactor-ring--inner"></div>
+            <div class="gauge-core">
+              <span class="gauge-eyebrow">Today on screen</span>
+              <strong class="gauge-total time-value" data-ui="gauge-total">${formatDuration(todayTotalMs)}</strong>
+              <span class="gauge-subline" data-ui="gauge-subline">${budgetMeta.label}</span>
             </div>
-            <div class="scene-floor"></div>
-            <div class="scene-caption" data-ui="scene-caption">${reactorState.caption}</div>
           </div>
+
+          <p class="reactor-readout" data-ui="gauge-status">${reactorState.caption}</p>
+          <ul class="reactor-legend">
+            <li class="legend-item legend-stable">Stable</li>
+            <li class="legend-item legend-warning">Warning</li>
+            <li class="legend-item legend-overload">Overload</li>
+          </ul>
         </div>
         ${state.alarmVisible
           ? `<div class="alarm-banner" role="alert">
               <div class="alarm-copy">
-                <strong>Boss warning.</strong>
+                <strong>Limit breach.</strong>
                 <span>${notificationEnvironment.message || 'The daily limit was reached.'}</span>
               </div>
               <button class="ghost-button alarm-button" type="button" data-action="dismiss-alarm">Dismiss alarm</button>
             </div>`
           : ''}
-        <div class="status-panel is-${statusMeta.tone}" data-ui="status-panel" role="status" aria-live="polite">
-          <span class="status-label" data-ui="status-label">${statusMeta.label}</span>
-          <p class="status-copy" data-ui="status-copy">${state.statusMessage}</p>
+      </section>
+
+      <section class="stat-row">
+        <article class="stat-card ${state.activeSessionStart ? 'is-live-card' : ''}">
+          <span class="stat-label">Live session</span>
+          <strong class="stat-value time-value" data-ui="stat-session">${formatDuration(currentSessionMs)}</strong>
+          <span class="stat-detail">${state.activeSessionStart ? `Started ${formatClockTime(state.activeSessionStart)}` : 'No active session'}</span>
+        </article>
+
+        <article class="stat-card accent">
+          <span class="stat-label">Points Velocity</span>
+          <strong class="stat-value" data-ui="stat-velocity">${dailyPointScore === null ? '--' : formatAmount(dailyPointScore)}</strong>
+          <span class="stat-detail" data-ui="stat-velocity-detail">${todayPointTarget > 0 ? `Target ${formatAmount(todayPointTarget)} pts` : 'Set a points budget'}</span>
+        </article>
+
+        <article class="stat-card">
+          <span class="stat-label">7-day average</span>
+          <strong class="stat-value time-value" data-ui="stat-average">${formatDuration(weeklyAverage.averageMs)}</strong>
+          <span class="stat-detail">${weeklyAverage.days === 0 ? 'No tracked days yet' : `Across ${weeklyAverage.days} ${weeklyAverage.days === 1 ? 'day' : 'days'}`}</span>
+        </article>
+      </section>
+
+      <div class="quick-actions">
+        <button class="ghost-button" type="button" data-action="share-summary">Share today</button>
+        <button class="ghost-button" type="button" data-action="reset-today">Reset today</button>
+      </div>
+
+      <section class="panel history-panel">
+        <div class="panel-heading">
+          <h2>Run history</h2>
         </div>
-      </section>
-
-      <section class="dashboard-grid hud-grid">
-        <article class="metric-card featured">
-          <div class="metric-label">Current run</div>
-          <div class="metric-value time-value" data-ui="current-run-value">${formatDuration(todayTotalMs)}</div>
-          <div class="metric-detail" data-ui="current-run-detail">${dailyLimitMs === null
-            ? 'Free mode active. No stop threshold.'
-            : isOverLimit
-              ? `${formatDuration(todayTotalMs - dailyLimitMs)} over limit`
-              : `${formatDuration(remainingMs)} left today`
-          }</div>
-        </article>
-
-        <article class="metric-card ${state.activeSessionStart ? 'is-live-card' : ''}">
-          <div class="metric-label">Live mission</div>
-          <div class="metric-value time-value" data-ui="live-mission-value">${formatDuration(currentSessionMs)}</div>
-          <div class="metric-detail">Started at ${formatClockTime(state.activeSessionStart)}</div>
-        </article>
-
-        <article class="metric-card">
-          <div class="metric-label">Rule set</div>
-          <div class="metric-value ${state.dailyLimitSeconds === null ? '' : 'time-value'}">${state.dailyLimitSeconds === null ? 'Free' : formatDuration(state.dailyLimitSeconds * 1000)}</div>
-          <div class="metric-detail">${state.dailyLimitSeconds === null ? 'Alerts are disabled until you set a limit.' : 'Set the limit that should trigger your stop reminder.'}</div>
-        </article>
-
-        <article class="metric-card accent-card">
-          <div class="metric-label">Points Velocity</div>
-          <div class="metric-value" data-ui="point-total-value">${dailyPointScore === null ? '--' : formatAmount(dailyPointScore)}</div>
-          <div class="metric-detail" data-ui="point-total-detail">${
-            todayPointTarget > 0
-              ? `${formatAmount(todayPointTarget)} daily points divided by ${formatDuration(todayTotalMs)} tracked time.`
-              : 'Set your daily points budget to start generating Points Velocity.'
-          }</div>
-        </article>
-      </section>
-
-      <section class="content-grid">
-        <article class="panel">
-          <div class="panel-heading">
-            <h2>Control deck</h2>
-            <p>Set the rules, share a run snapshot, and keep startup simple.</p>
-          </div>
-
-          <div class="controls-grid">
-            <form class="stack settings-card" id="settings-form" novalidate>
-              <div class="control-group">
-                <div class="group-title">Daily points budget</div>
-                <label class="field">
-                  <span>Time cap</span>
-                  <input id="limit-input" type="text" inputmode="text" value="${settingsDraft.limitValue}" placeholder="90 or 1:30" />
-                  <small class="field-hint">Leave empty for free play. Plain numbers are minutes; use mm:ss or hh:mm:ss for seconds.</small>
-                </label>
-
-                <label class="field">
-                  <span>Daily points budget</span>
-                  <input id="point-budget-input" type="number" inputmode="decimal" step="any" value="${settingsDraft.pointBudgetValue}" />
-                  <small class="field-hint">Set your daily points budget. The app divides it by your tracked time, so less screen time gives you a higher score.</small>
-                </label>
-              </div>
-
-              <div class="control-group">
-                <div class="group-title">Alert system</div>
-                <label class="field">
-                  <span>Warning mode</span>
-                  <select id="reminder-mode">
-                    <option value="both" ${settingsDraft.reminderMode === 'both' ? 'selected' : ''}>Sound and notification</option>
-                    <option value="sound" ${settingsDraft.reminderMode === 'sound' ? 'selected' : ''}>Sound only</option>
-                    <option value="notification" ${settingsDraft.reminderMode === 'notification' ? 'selected' : ''}>Notification only</option>
-                  </select>
-                </label>
-
-                <label class="toggle-row">
-                  <input id="auto-start" type="checkbox" ${settingsDraft.autoStart ? 'checked' : ''} />
-                  <span class="toggle-copy">
-                    <strong>Auto-start mission</strong>
-                    <small>Begin timing as soon as the page opens.</small>
-                  </span>
-                </label>
-              </div>
-
-              <div class="button-row">
-                <button class="ghost-button" type="button" data-action="clear-settings">Clear settings</button>
-                <button class="ghost-button danger-button" type="button" data-action="reset-all-data">Reset all data</button>
-              </div>
-            </form>
-
-            <div class="notes-column">
-              <div class="notes-heading">
-                <span class="notes-label">Quick reads</span>
-                <p>Keep the extras visible without pulling focus from the controls.</p>
-              </div>
-              <div class="note-box note-box--status">
-                <strong>Comms</strong>
-                <span>${notificationEnvironment.label}</span>
-                <small>${notificationEnvironment.message}</small>
-              </div>
-              <div class="note-box note-box--tip">
-                <strong>Quick tip</strong>
-                <span>Leave the limit empty for free play. Use mm:ss when you want a second-accurate cap, then switch the warning mode to include notifications if you want browser popups.</span>
-              </div>
-              <div class="note-box subdued">
-                <strong>Privacy</strong>
-                <span>This browser tab tracks only while it stays open. Full device-wide tracking would need a native desktop companion.</span>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <article class="panel">
-          <div class="panel-heading">
-            <h2>Run history</h2>
-            <p>Compare how your Points Velocity changes against actual screen time.</p>
-          </div>
-
-          <div class="history-list" data-ui="history-list">${renderHistory(summaries, dailyLimitMs)}</div>
-        </article>
+        <div class="history-list" data-ui="history-list">${renderHistory(summaries, dailyLimitMs)}</div>
       </section>
 
       <footer class="shell-footer">&copy; jynthark-topes-83</footer>
     </main>
+
+    <div class="drawer-overlay ${state.settingsOpen ? 'is-open' : ''}" data-action="close-settings"></div>
+    <aside class="settings-drawer ${state.settingsOpen ? 'is-open' : ''}" data-ui="settings-drawer" aria-hidden="${state.settingsOpen ? 'false' : 'true'}">
+      <div class="drawer-head">
+        <div class="drawer-title">
+          <span class="drawer-tag">Control deck</span>
+          <h2>Reactor settings</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-settings" aria-label="Close settings">\u2715</button>
+      </div>
+
+      <form class="stack settings-card" id="settings-form" novalidate>
+        <div class="control-group">
+          <div class="group-title">Budget</div>
+          <label class="field">
+            <span>Daily limit</span>
+            <input id="limit-input" type="text" inputmode="text" value="${settingsDraft.limitValue}" placeholder="90 or 1:30" />
+            <small class="field-hint">Empty for no limit. Numbers are minutes; use mm:ss for seconds.</small>
+          </label>
+
+          <label class="field">
+            <span>Daily points target</span>
+            <input id="point-budget-input" type="number" inputmode="decimal" step="any" value="${settingsDraft.pointBudgetValue}" placeholder="optional" />
+          </label>
+        </div>
+
+        <div class="control-group">
+          <div class="group-title">Alerts</div>
+          <label class="toggle-row">
+            <input id="alert-sound" type="checkbox" ${settingsDraft.soundOn ? 'checked' : ''} />
+            <span class="toggle-copy"><strong>Sound</strong></span>
+          </label>
+          <label class="toggle-row">
+            <input id="alert-notify" type="checkbox" ${settingsDraft.notifyOn ? 'checked' : ''} />
+            <span class="toggle-copy"><strong>Notification</strong></span>
+          </label>
+          <label class="toggle-row">
+            <input id="auto-start" type="checkbox" ${settingsDraft.autoStart ? 'checked' : ''} />
+            <span class="toggle-copy"><strong>Auto-start on open</strong></span>
+          </label>
+        </div>
+
+        <button class="ghost-button danger-button" type="button" data-action="reset-all-data">Reset all data</button>
+      </form>
+
+      <p class="drawer-comms">${notificationEnvironment.message}</p>
+    </aside>
   `
 
   const titleSecret = app.querySelector('[data-action="title-secret"]')
 
   titleSecret.addEventListener('click', handleTitleSecret)
   app.querySelector('[data-action="toggle-tracking"]').addEventListener('click', handleStartStop)
+  app.querySelector('[data-action="toggle-settings"]').addEventListener('click', handleToggleSettings)
+  app.querySelectorAll('[data-action="close-settings"]').forEach((element) => {
+    element.addEventListener('click', handleCloseSettings)
+  })
   app.querySelector('[data-action="share-summary"]').addEventListener('click', () => {
     void handleShareSummary()
   })
   app.querySelector('[data-action="reset-today"]').addEventListener('click', handleResetToday)
-  app.querySelector('[data-action="clear-settings"]').addEventListener('click', handleClearSettings)
   app.querySelector('[data-action="reset-all-data"]').addEventListener('click', handleResetAllData)
   if (state.alarmVisible) {
     app.querySelector('[data-action="dismiss-alarm"]').addEventListener('click', handleDismissAlarm)
@@ -1431,3 +1333,11 @@ window.addEventListener('pageshow', () => {
 
 safeRender()
 startRefreshTimer()
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((error) => {
+      console.warn('Reactor service worker registration failed.', error)
+    })
+  })
+}
