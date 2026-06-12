@@ -1,5 +1,5 @@
-const STORAGE_KEY = 'screen-budget-state'
-const RELOAD_RESUME_KEY = 'screen-budget-reload-resume'
+const STORAGE_KEY = 'reactor-state'
+const RELOAD_RESUME_KEY = 'reactor-reload-resume'
 const HOUR_IN_MS = 60 * 60 * 1000
 const DAY_IN_MS = 24 * 60 * 60 * 1000
 const DEFAULT_STATUS_MESSAGE = 'Tracking your daily time budget locally in this browser.'
@@ -349,7 +349,7 @@ const sendNotificationPreview = () => {
   try {
     const notification = new Notification('Reactor test', {
       body: 'If you saw or heard this, alerts are working.',
-      tag: 'screen-budget-preview',
+      tag: 'reactor-preview',
     })
 
     window.setTimeout(() => notification.close(), 5000)
@@ -867,7 +867,7 @@ const triggerLimitAlert = () => {
       try {
         const notification = new Notification('Time to stop', {
           body: 'You have reached your daily screen time budget.',
-          tag: 'screen-budget-limit',
+          tag: 'reactor-limit',
         })
 
         notificationSent = true
