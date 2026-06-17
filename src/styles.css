@@ -280,8 +280,8 @@ p {
 }
 
 .hero-card--overdrive {
-  border-color: rgba(0, 240, 255, 0.6);
-  box-shadow: 0 0 36px rgba(0, 240, 255, 0.3);
+  border-color: rgba(255, 138, 58, 0.6);
+  box-shadow: 0 0 36px rgba(255, 138, 58, 0.3);
   animation: overdrive-frame 420ms steps(2, end) infinite;
 }
 
@@ -328,7 +328,7 @@ p {
 .core-gauge--stable { --gauge-color: var(--cyan); --gauge-glow: rgba(0, 240, 255, 0.55); }
 .core-gauge--warning { --gauge-color: var(--amber); --gauge-glow: rgba(255, 207, 58, 0.5); }
 .core-gauge--overload { --gauge-color: var(--red); --gauge-glow: rgba(255, 59, 92, 0.55); }
-.core-gauge--overdrive { --gauge-color: #bafcff; --gauge-glow: rgba(0, 240, 255, 0.7); }
+.core-gauge--overdrive { --gauge-color: #ffc880; --gauge-glow: rgba(255, 138, 58, 0.75); }
 
 .gauge-ring,
 .gauge-ticks {
@@ -445,9 +445,9 @@ p {
   transform: translateX(-50%);
   z-index: 3;
   padding: 4px 10px;
-  border: 1px solid var(--cyan);
+  border: 1px solid var(--orange);
   background: rgba(5, 10, 24, 0.92);
-  color: #d7fdff;
+  color: #ffecd8;
   font-size: 0.62rem;
   letter-spacing: 0.24em;
   white-space: nowrap;
@@ -474,8 +474,8 @@ p {
   position: absolute;
   width: 26px;
   height: 3px;
-  background: linear-gradient(90deg, transparent, var(--cyan), transparent);
-  box-shadow: 0 0 12px var(--cyan);
+  background: linear-gradient(90deg, transparent, var(--orange), transparent);
+  box-shadow: 0 0 12px var(--orange);
   animation: overdrive-spark 620ms linear infinite;
 }
 
@@ -843,8 +843,8 @@ p {
 }
 
 @keyframes overdrive-banner {
-  0%, 100% { box-shadow: inset 0 0 0 0 rgba(0, 240, 255, 0.1); }
-  50% { box-shadow: 0 0 16px rgba(0, 240, 255, 0.35); }
+  0%, 100% { box-shadow: inset 0 0 0 0 rgba(255, 138, 58, 0.1); }
+  50% { box-shadow: 0 0 16px rgba(255, 138, 58, 0.4); }
 }
 
 @keyframes overdrive-spark {

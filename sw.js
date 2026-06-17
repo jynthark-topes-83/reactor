@@ -1,4 +1,4 @@
-const CACHE = 'reactor-v1'
+const CACHE = 'reactor'
 const ASSETS = [
   './',
   './index.html',
