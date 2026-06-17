@@ -220,8 +220,8 @@ p {
 }
 
 .icon-button {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -857,6 +857,28 @@ p {
 @media (max-width: 620px) {
   .stat-row { grid-template-columns: 1fr; }
   .quick-actions { flex-direction: column; }
+
+  .topbar {
+    gap: 8px;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+  }
+
+  .hrow-content {
+    grid-template-columns: 1fr auto auto;
+    column-gap: 8px;
+    padding: 0 10px;
+  }
+
+  .hrow-state {
+    display: none;
+  }
+
+  .hrow-detail {
+    display: none;
+  }
 }
 
 /* --- Accessibility: honor reduced motion --- */
